@@ -272,3 +272,134 @@ fn test_foo_reader() {
     let reader = FooReader::new(&buf).unwrap();
     assert_eq!(reader.get_width().unwrap(), 4);
 }
+
+#[test]
+fn test_has_string_reader_width_follows_string_length() {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(1));
+    buf.extend_from_slice(&to_be_bytes_u32(11));
+    buf.extend_from_slice(b"hello world\0");
+
+    let reader = HasStringReader::new(&buf).unwrap();
+    assert_eq!(
+        reader.deserialize(),
+        Some(OsStr::from_bytes(b"hello world"))
+    );
+    assert_eq!(reader.get_width().unwrap(), 4 + 4 + 12);
+
+    // The padding is part of the width, so a buffer without it is too short:
+    assert!(HasStringReader::new(&buf[..buf.len() - 1]).is_err());
+}
+
+#[test]
+fn test_foo_reader_absent_optional() {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(1));
+    buf.extend_from_slice(&to_be_bytes_i32(0));
+
+    let reader = FooReader::new(&buf).unwrap();
+    assert_eq!(reader.deserialize(), FooRet::one(None));
+    assert_eq!(reader.get_width().unwrap(), 8);
+}
+
+#[test]
+fn test_no_default_reader_union_arm() {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(2));
+    buf.extend_from_slice(&to_be_bytes_i32(1));
+    buf.extend_from_slice(&to_be_bytes_i32(7));
+
+    let reader = NoDefaultReader::new(&buf).unwrap();
+    assert_eq!(reader.get_width().unwrap(), 12);
+
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(2));
+    buf.extend_from_slice(&to_be_bytes_i32(0));
+
+    let reader = NoDefaultReader::new(&buf).unwrap();
+    assert_eq!(reader.get_width().unwrap(), 8);
+}
+
+#[test]
+fn test_non_void_bool_reader() {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(1));
+    buf.extend_from_slice(&to_be_bytes_i32(42));
+
+    let reader = NonVoidBoolReader::new(&buf).unwrap();
+    assert_eq!(reader.deserialize(), NonVoidBoolRet::one(42));
+    assert_eq!(reader.get_width().unwrap(), 8);
+
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(2));
+    buf.extend_from_slice(&to_be_bytes_u32(5));
+    buf.extend_from_slice(&[1, 2, 3, 4, 5, 0, 0, 0]);
+
+    let reader = NonVoidBoolReader::new(&buf).unwrap();
+    assert_eq!(
+        reader.deserialize(),
+        NonVoidBoolRet::two([1u8, 2, 3, 4, 5].as_slice())
+    );
+    assert_eq!(reader.get_width().unwrap(), 4 + 4 + 8);
+    assert!(NonVoidBoolReader::new(&buf[..buf.len() - 1]).is_err());
+
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(1234));
+    buf.extend_from_slice(&to_be_bytes_i32(9));
+
+    let reader = NonVoidBoolReader::new(&buf).unwrap();
+    assert_eq!(reader.deserialize(), NonVoidBoolRet::Default(9));
+    assert_eq!(reader.get_width().unwrap(), 8);
+}
+
+#[test]
+fn test_varlen_default_reader() {
+    // A union arm which is itself a variable-width union:
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(1));
+    buf.extend_from_slice(&to_be_bytes_i32(1));
+    buf.extend_from_slice(&to_be_bytes_u32(6));
+    buf.extend_from_slice(b"ferris\0\0");
+
+    let reader = VarlenDefaultReader::new(&buf).unwrap();
+    assert_eq!(reader.get_width().unwrap(), 4 + 4 + 4 + 8);
+    assert!(VarlenDefaultReader::new(&buf[..buf.len() - 1]).is_err());
+
+    // A variable-width default arm:
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(1234));
+    buf.extend_from_slice(&to_be_bytes_u32(9));
+    buf.extend_from_slice(b"rustacean\0\0\0");
+
+    let reader = VarlenDefaultReader::new(&buf).unwrap();
+    assert_eq!(
+        reader.deserialize(),
+        VarlenDefaultRet::Default(OsStr::from_bytes(b"rustacean"))
+    );
+    assert_eq!(reader.get_width().unwrap(), 4 + 4 + 12);
+    assert!(VarlenDefaultReader::new(&buf[..buf.len() - 1]).is_err());
+}
+
+#[test]
+fn test_borrowing_default_reader() {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(2));
+    buf.extend_from_slice(&to_be_bytes_i32(5));
+
+    let reader = BorrowingDefaultReader::new(&buf).unwrap();
+    assert_eq!(reader.deserialize(), BorrowingDefaultRet::two(5));
+    assert_eq!(reader.get_width().unwrap(), 8);
+
+    // Only the default arm borrows from the buffer:
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(1234));
+    buf.extend_from_slice(&to_be_bytes_u32(6));
+    buf.extend_from_slice(b"ferris\0\0");
+
+    let reader = BorrowingDefaultReader::new(&buf).unwrap();
+    assert_eq!(
+        reader.deserialize(),
+        BorrowingDefaultRet::Default(OsStr::from_bytes(b"ferris"))
+    );
+    assert_eq!(reader.get_width().unwrap(), 4 + 4 + 8);
+}

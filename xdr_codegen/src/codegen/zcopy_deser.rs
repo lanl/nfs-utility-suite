@@ -101,6 +101,25 @@ impl NamedDeclaration {
         }
     }
 
+    /// Emit a `Result<usize>` expression for the width of the deserialized value `name`.
+    pub(super) fn get_width_zcopy(
+        &self,
+        buf: &mut CodeBuf,
+        name: &str,
+        tab: &ValidatedSymbolTable,
+    ) {
+        if let Some(size) = self.size(tab) {
+            buf.add_line(&format!("Ok({size}usize)"));
+            return;
+        }
+
+        match &self.kind {
+            DeclarationKind::Scalar(ty) => ty.get_width_zcopy(buf, name, tab),
+            DeclarationKind::Array(a) => a.get_width_zcopy(buf, name, tab),
+            DeclarationKind::Optional(ty) => ty.get_optional_width_zcopy(buf, name, tab),
+        }
+    }
+
     fn maybe_enum(&self, tab: &ValidatedSymbolTable) -> Option<ValidatedEnum> {
         match &self.kind {
             DeclarationKind::Scalar(XdrType::Name(n)) => {
@@ -186,6 +205,58 @@ impl XdrType {
                     if fallible { unwrap_method } else { "" }
                 ));
             }
+        }
+    }
+
+    /// See `NamedDeclaration::get_width_zcopy()`.
+    fn get_width_zcopy(&self, buf: &mut CodeBuf, name: &str, tab: &ValidatedSymbolTable) {
+        if let Some(size) = self.size(tab) {
+            buf.add_line(&format!("Ok({size}usize)"));
+            return;
+        }
+
+        match self {
+            XdrType::Name(n) => match tab.lookup_definition(n) {
+                // The value of a typedef is the value of its underlying declaration:
+                ValidatedDefinition::TypeDef(tdef) => tdef.decl.get_width_zcopy(buf, name, tab),
+                ValidatedDefinition::Struct(_) | ValidatedDefinition::Union(_) => {
+                    buf.add_line(&format!("{name}.get_width()"));
+                }
+                ValidatedDefinition::Enum(_) | ValidatedDefinition::Const(_) => {
+                    unreachable!("enums and constants have a fixed size")
+                }
+            },
+            _ => unreachable!("builtin types have a fixed size"),
+        }
+    }
+
+    /// See `NamedDeclaration::get_width_zcopy()`.
+    fn get_optional_width_zcopy(&self, buf: &mut CodeBuf, name: &str, tab: &ValidatedSymbolTable) {
+        if self.self_referential_optional(tab) {
+            // Walk a fresh iterator rather than `name` itself, which the user may have advanced.
+            // The iterator's offset ends up past the terminating discriminant.
+            buf.add_line(&format!(
+                "let mut it = xdr_lib::LinkedListIter::<'a, {}>::new({name}.buf, {}, None, false);",
+                self.as_zcopy_deser_type_name(tab),
+                self.size(tab)
+                    .map(|v| format!("Some({v})"))
+                    .unwrap_or("None".to_string()),
+            ));
+            buf.code_block("for item in it.by_ref()", |buf| {
+                buf.add_line("item?;");
+            });
+            buf.add_line("Ok(it.off)");
+        } else {
+            buf.block_with_trailer(
+                &format!("match {name}"),
+                ".map(|width| width + 4usize)",
+                |buf| {
+                    buf.add_line("None => Ok(0usize),");
+                    buf.code_block("Some(_val) =>", |buf| {
+                        self.get_width_zcopy(buf, "_val", tab);
+                    });
+                },
+            );
         }
     }
 
@@ -689,6 +760,42 @@ impl Array {
         }
     }
 
+    /// See `NamedDeclaration::get_width_zcopy()`.
+    fn get_width_zcopy(&self, buf: &mut CodeBuf, name: &str, tab: &ValidatedSymbolTable) {
+        let count_size = match &self.size {
+            ArraySize::Fixed(_) => 0,
+            _ => 4,
+        };
+
+        match (&self.kind, self.elem_size(tab)) {
+            (ArrayKind::Byte | ArrayKind::Ascii, _) => {
+                buf.add_line(&format!(
+                    "Ok(xdr_lib::padded({name}.len())? + {count_size}usize)"
+                ));
+            }
+            (ArrayKind::UserType(_), Some(elem_width)) => {
+                buf.add_line(&format!(
+                    "Ok(xdr_lib::padded({name}.get_count() * {elem_width}usize)? + {count_size}usize)"
+                ));
+            }
+            (ArrayKind::UserType(_), None) => {
+                // Walk a fresh iterator rather than `name` itself, which the user may have
+                // advanced.
+                buf.add_line(&format!(
+                    "let mut it = xdr_lib::ArrayIter::<'a, {}>::new({name}.buf, {name}.get_count(), None);",
+                    self.zcopy_gen_inner_type(tab)
+                ));
+                buf.code_block("for item in it.by_ref()", |buf| {
+                    buf.add_line("item?;");
+                });
+                buf.code_block("if it.get_index() != it.get_count()", |buf| {
+                    buf.add_line("return Err(xdr_lib::DeserializeError);");
+                });
+                buf.add_line(&format!("Ok(it.off + {count_size}usize)"));
+            }
+        }
+    }
+
     pub(super) fn get_size_inline_zcopy(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
         buf.add_line(&self.array_count_extractor(Some("length"), tab, true, true));
 
@@ -802,8 +909,6 @@ impl ValidatedUnion {
                 );
 
                 buf.code_block("fn get_width(&self) -> xdr_lib::Result<usize>", |buf| {
-                    buf.add_line("let off = 0usize;");
-                    buf.add_line("let _input = unsafe { self.buf.get_unchecked(off..) };");
                     match &self.body {
                         ValidatedUnionBody::Bool(b) => {
                             b.get_size_inline_bool_zcopy(buf, tab, true, None)
@@ -891,14 +996,7 @@ impl ValidatedUnionBoolBody {
         buf.block_with_trailer("Ok(4usize + match &self.inner", "?)", |buf| {
             buf.add_line("None => Ok(0),");
             buf.code_block("Some(_inner) =>", |buf| {
-                if let Some(static_size) = self.true_arm.size(tab) {
-                    buf.add_line(&format!("Ok({static_size})"));
-                } else if self.true_arm.is_varlen_reader(tab) {
-                    buf.add_line("_inner.get_width()");
-                } else {
-                    self.true_arm
-                        .get_size_inline_zcopy(buf, tab, true, None, false);
-                }
+                self.true_arm.get_width_zcopy(buf, "_inner", tab);
             });
         });
     }
@@ -1053,11 +1151,7 @@ impl ValidatedUnionEnumBody {
                     }
                     Declaration::Named(n) => {
                         buf.code_block(&format!("{u_name}Ret::{arm_name}(_val) => "), |buf| {
-                            if let Some(width) = n.size(tab) {
-                                buf.add_line(&format!("Ok({width})"));
-                            } else {
-                                buf.add_line("_val.get_width()")
-                            }
+                            n.get_width_zcopy(buf, "_val", tab);
                         });
                     }
                 };
@@ -1069,11 +1163,7 @@ impl ValidatedUnionEnumBody {
                     }
                     Declaration::Named(n) => {
                         buf.code_block(&format!("{u_name}Ret::Default(_val) =>"), |buf| {
-                            if let Some(width) = n.size(tab) {
-                                buf.add_line(&format!("Ok({width})"));
-                            } else {
-                                buf.add_line("&_val.get_width()")
-                            }
+                            n.get_width_zcopy(buf, "_val", tab);
                         });
                     }
                 };

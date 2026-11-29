@@ -156,3 +156,10 @@ case three:
 default:
         string d<>;
 };
+
+union VarlenDefault switch (Cases blah) {
+case one:
+        HasString a;
+default:
+        string d<>;
+};
