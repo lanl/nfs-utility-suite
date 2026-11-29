@@ -136,3 +136,23 @@ case three:
 default:
 	int d;
 };
+
+union NonVoidBool switch (Cases blah) {
+case one:
+        int a;
+case two:
+        opaque b<>;
+default:
+        int c;
+};
+
+union BorrowingDefault switch (Cases blah) {
+case one:
+        int a;
+case two:
+        int b;
+case three:
+        int c;
+default:
+        string d<>;
+};

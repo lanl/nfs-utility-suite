@@ -613,7 +613,7 @@ impl ValidatedUnionEnumBody {
                 Declaration::Named(n) => {
                     let inner_type = n.as_zcopy_dser_type_name(tab);
 
-                    if inner_type.contains("<'a>") {
+                    if inner_type.contains("'a") {
                         explicit_lifetime = "::<'a>";
                     }
                 }
@@ -623,7 +623,7 @@ impl ValidatedUnionEnumBody {
             Some(Declaration::Void) => {}
             Some(Declaration::Named(n)) => {
                 let inner_type = n.as_zcopy_dser_type_name(tab);
-                if inner_type.contains("<'a>") {
+                if inner_type.contains("'a") {
                     explicit_lifetime = "::<'a>";
                 }
             }
