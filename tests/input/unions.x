@@ -163,3 +163,17 @@ case one:
 default:
         string d<>;
 };
+
+struct UnionListNode {
+    int data;
+    UnionListNode *next;
+};
+
+union HasIterators switch (Cases blah) {
+case one:
+        Stuff fixed<>;
+case two:
+        HasString varlen<>;
+case three:
+        UnionListNode *list;
+};

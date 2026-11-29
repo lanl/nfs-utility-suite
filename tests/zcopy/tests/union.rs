@@ -403,3 +403,88 @@ fn test_borrowing_default_reader() {
     );
     assert_eq!(reader.get_width().unwrap(), 4 + 4 + 8);
 }
+
+#[test]
+fn test_has_iterators_fixed_width_array() {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(1));
+    buf.extend_from_slice(&to_be_bytes_u32(2));
+    for (a, b) in [(1, 2), (3, 4)] {
+        buf.extend_from_slice(&to_be_bytes_i32(a));
+        buf.extend_from_slice(&to_be_bytes_u64(b));
+    }
+
+    let reader = HasIteratorsReader::new(&buf).unwrap();
+    assert_eq!(reader.get_width().unwrap(), 4 + 4 + 2 * 12);
+
+    let HasIteratorsRet::one(stuff) = reader.deserialize() else {
+        panic!("wrong arm");
+    };
+    let stuff: Vec<(i32, u64)> = stuff
+        .map(|s| s.map(|s| (s.get_a(), s.get_b())).unwrap())
+        .collect();
+    assert_eq!(stuff, vec![(1, 2), (3, 4)]);
+
+    assert!(HasIteratorsReader::new(&buf[..buf.len() - 1]).is_err());
+}
+
+#[test]
+fn test_has_iterators_variable_width_array() {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(2));
+    buf.extend_from_slice(&to_be_bytes_u32(2));
+    buf.extend_from_slice(&to_be_bytes_i32(1));
+    buf.extend_from_slice(&to_be_bytes_u32(5));
+    buf.extend_from_slice(b"hello\0\0\0");
+    buf.extend_from_slice(&to_be_bytes_i32(0));
+
+    let reader = HasIteratorsReader::new(&buf).unwrap();
+    assert_eq!(reader.get_width().unwrap(), 4 + 4 + 16 + 4);
+
+    let HasIteratorsRet::two(strings) = reader.deserialize() else {
+        panic!("wrong arm");
+    };
+    let strings: Vec<HasStringReader> = strings.map(|s| s.unwrap()).collect();
+    let strings: Vec<Option<&OsStr>> = strings.iter().map(|s| s.deserialize()).collect();
+    assert_eq!(strings, vec![Some(OsStr::from_bytes(b"hello")), None]);
+
+    // Asking for the width does not depend on how far a returned iterator was advanced:
+    assert_eq!(reader.get_width().unwrap(), 4 + 4 + 16 + 4);
+
+    assert!(HasIteratorsReader::new(&buf[..buf.len() - 1]).is_err());
+}
+
+#[test]
+fn test_has_iterators_linked_list() {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&to_be_bytes_i32(3));
+    for data in [10, 20] {
+        buf.extend_from_slice(&to_be_bytes_i32(1));
+        buf.extend_from_slice(&to_be_bytes_i32(data));
+    }
+    buf.extend_from_slice(&to_be_bytes_i32(0));
+
+    let reader = HasIteratorsReader::new(&buf).unwrap();
+    assert_eq!(reader.get_width().unwrap(), 4 + 2 * 8 + 4);
+
+    let HasIteratorsRet::three(list) = reader.deserialize() else {
+        panic!("wrong arm");
+    };
+    let list: Vec<i32> = list.map(|node| node.unwrap().get_data()).collect();
+    assert_eq!(list, vec![10, 20]);
+
+    // An empty list is just the terminating discriminant:
+    let mut empty = Vec::new();
+    empty.extend_from_slice(&to_be_bytes_i32(3));
+    empty.extend_from_slice(&to_be_bytes_i32(0));
+    assert_eq!(
+        HasIteratorsReader::new(&empty)
+            .unwrap()
+            .get_width()
+            .unwrap(),
+        8
+    );
+
+    // A list without its terminating discriminant is rejected:
+    assert!(HasIteratorsReader::new(&buf[..buf.len() - 4]).is_err());
+}
