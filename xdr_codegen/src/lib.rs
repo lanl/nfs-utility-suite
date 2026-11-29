@@ -133,6 +133,7 @@ impl Compiler {
             }
             InputSource::Files(list) => {
                 for infile in list.iter() {
+                    println!("cargo:rerun-if-changed={}", infile.display());
                     eprintln!("Starting file {:?}", infile.display());
                     let source = std::fs::read_to_string(infile)?;
                     let module_name = infile
