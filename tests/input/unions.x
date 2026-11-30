@@ -136,3 +136,44 @@ case three:
 default:
 	int d;
 };
+
+union NonVoidBool switch (Cases blah) {
+case one:
+        int a;
+case two:
+        opaque b<>;
+default:
+        int c;
+};
+
+union BorrowingDefault switch (Cases blah) {
+case one:
+        int a;
+case two:
+        int b;
+case three:
+        int c;
+default:
+        string d<>;
+};
+
+union VarlenDefault switch (Cases blah) {
+case one:
+        HasString a;
+default:
+        string d<>;
+};
+
+struct UnionListNode {
+    int data;
+    UnionListNode *next;
+};
+
+union HasIterators switch (Cases blah) {
+case one:
+        Stuff fixed<>;
+case two:
+        HasString varlen<>;
+case three:
+        UnionListNode *list;
+};

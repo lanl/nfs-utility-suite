@@ -135,7 +135,7 @@ pub trait Reader<'a> {
     fn get_width(&self) -> Result<usize>;
 }
 
-#[derive(Default)]
+#[derive(Default, Debug, Clone, PartialEq)]
 pub struct ArrayIter<'a, T> {
     pub buf: &'a [u8],
 
@@ -150,7 +150,7 @@ pub struct ArrayIter<'a, T> {
     err: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Debug, Clone, PartialEq)]
 pub struct LinkedListIter<'a, T> {
     pub buf: &'a [u8],
 
