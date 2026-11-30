@@ -873,11 +873,6 @@ impl ValidatedUnion {
         _fallible_parent: bool,
         _cache_name: Option<String>,
     ) {
-        // buf.code_block("if _input.len() < 4", |buf| {
-        //     buf.add_line("return Err(xdr_lib::DeserializeError);");
-        // });
-        //
-        // buf.add_line("let has_val = xdr_lib::get_i32_infallible(_input);");
         buf.block_with_trailer("Ok(4usize + match &self.inner", "?)", |buf| {
             buf.add_line("None => Ok(0),");
             buf.code_block("Some(_inner) =>", |buf| {
