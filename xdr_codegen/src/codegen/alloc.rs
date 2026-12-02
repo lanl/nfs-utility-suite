@@ -30,8 +30,8 @@ impl Array {
                     // When appending a byte array to a vector, depending on the context it may or
                     // may not be necessary to append '&' to make it a reference:
                     ArraySize::Fixed(_) => match context {
-                        Context::InUnion => "",
-                        Context::NotInUnion => "&",
+                        Context::NoReference => "",
+                        Context::Reference => "&",
                     },
                     _ => "&",
                 }
@@ -101,7 +101,7 @@ impl ValidatedUnion {
             buf.code_block("Some(val) => ", |buf| {
                 buf.add_line("let mut buf = 1_u32.to_be_bytes().to_vec();");
                 self.true_arm()
-                    .serialize_inline(Some("val"), Context::InUnion, buf, tab);
+                    .serialize_inline(Some("val"), Context::NoReference, buf, tab);
                 buf.add_line("buf");
             });
             buf.add_line("None => 0_u32.to_be_bytes().to_vec(),");
@@ -115,7 +115,7 @@ impl ValidatedStruct {
             buf.add_line("let mut buf = Vec::new();");
             for (decl, _) in self.members.iter() {
                 buf.add_line(&format!("// {}:", decl.name));
-                decl.serialize_inline(None, Context::NotInUnion, buf, tab);
+                decl.serialize_inline(None, Context::Reference, buf, tab);
             }
             buf.add_line("buf");
         });
