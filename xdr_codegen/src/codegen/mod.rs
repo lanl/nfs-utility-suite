@@ -226,8 +226,8 @@ impl Value {
 
 #[derive(Copy, Clone, Debug)]
 enum Context {
-    InUnion,
-    NotInUnion,
+    NoReference,
+    Reference,
 }
 
 impl Array {
@@ -614,7 +614,7 @@ impl ValidatedUnion {
                         buf.code_block(&format!("Self::{}(inner) => ", arm.name), |buf| {
                             self.serialize_discriminant_value(arm.val, buf, alloc);
                             if alloc {
-                                n.serialize_inline(Some("inner"), Context::InUnion, buf, tab);
+                                n.serialize_inline(Some("inner"), Context::NoReference, buf, tab);
                             } else {
                                 n.serialize_no_alloc_inline(Some("inner"), buf, tab);
                             }
