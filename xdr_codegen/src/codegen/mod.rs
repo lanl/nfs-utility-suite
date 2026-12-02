@@ -85,8 +85,12 @@ pub fn codegen(schema: &ValidatedSchema, module_name: &str, params: &Params) -> 
             def.implementation(buf, &schema.symbol_table, params);
         }
 
-        for prog in schema.programs.iter() {
-            prog.codegen(buf);
+        if !schema.programs.is_empty() {
+            buf.code_block("pub mod procedures", |buf| {
+                for prog in schema.programs.iter() {
+                    prog.codegen(buf);
+                }
+            });
         }
     });
 
@@ -95,21 +99,19 @@ pub fn codegen(schema: &ValidatedSchema, module_name: &str, params: &Params) -> 
 
 impl Program {
     fn codegen(&self, buf: &mut CodeBuf) {
-        buf.code_block("pub mod procedures", |buf| {
-            buf.add_line(&format!("pub const {}: u32 = {};", self.name, self.id));
-            for version in self.versions.iter() {
-                buf.code_block(&format!("pub mod {}", version.name), |buf| {
-                    buf.add_line(&format!("pub const VERSION: u32 = {};", version.id));
-                    for procedure in version.procedures.iter() {
-                        buf.add_line(&format!(
-                            "pub const {}: u32 = {};",
-                            procedure.name, procedure.id
-                        ));
-                        buf.add_line("");
-                    }
-                });
-            }
-        });
+        buf.add_line(&format!("pub const {}: u32 = {};", self.name, self.id));
+        for version in self.versions.iter() {
+            buf.code_block(&format!("pub mod {}", version.name), |buf| {
+                buf.add_line(&format!("pub const VERSION: u32 = {};", version.id));
+                for procedure in version.procedures.iter() {
+                    buf.add_line(&format!(
+                        "pub const {}: u32 = {};",
+                        procedure.name, procedure.id
+                    ));
+                    buf.add_line("");
+                }
+            });
+        }
     }
 }
 
