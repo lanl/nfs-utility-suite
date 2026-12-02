@@ -13,8 +13,8 @@ pub type SizeTab = HashMap<String, DefinitionSize>;
 
 #[derive(Debug)]
 pub struct ValidatedSymbolTable {
-    pub tab: HashMap<UnresolvedName, ValidatedDefinition>,
-    pub size_tab: SizeTab,
+    tab: HashMap<UnresolvedName, ValidatedDefinition>,
+    size_tab: SizeTab,
 }
 
 impl ValidatedSymbolTable {
@@ -22,6 +22,18 @@ impl ValidatedSymbolTable {
         ValidatedSymbolTable {
             tab: HashMap::<String, ValidatedDefinition>::new(),
             size_tab: SizeTab::new(),
+        }
+    }
+
+    pub fn insert_definition(&mut self, name: String, def: ValidatedDefinition) {
+        if self.tab.insert(name.clone(), def).is_some() {
+            panic!("Error: multiple definitions of '{name}'.");
+        }
+    }
+
+    pub fn insert_size(&mut self, name: String, size: DefinitionSize) {
+        if self.size_tab.insert(name.clone(), size).is_some() {
+            panic!("Error: multiple definitions of '{name}'.");
         }
     }
 

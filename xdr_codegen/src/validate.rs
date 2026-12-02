@@ -78,19 +78,18 @@ impl ValidatedSchema {
     pub fn validate(mut schema: Schema) -> crate::Result<ValidatedSchema> {
         let mut validated_symbol_table = ValidatedSymbolTable::new_empty();
         let mut definition_list = Vec::new();
+
         for definition in schema.definitions.drain(..) {
-            let definition_name = definition.get_name().to_string();
+            let name = definition.get_name().to_string();
             let validated_definition = definition.validate(&validated_symbol_table)?;
 
             let size = validated_definition.size(&validated_symbol_table);
 
-            validated_symbol_table
-                .tab
-                .insert(definition_name.clone(), validated_definition);
-            definition_list.push(definition_name.clone());
-            validated_symbol_table
-                .size_tab
-                .insert(definition_name, size);
+            validated_symbol_table.insert_definition(name.clone(), validated_definition);
+
+            definition_list.push(name.clone());
+
+            validated_symbol_table.insert_size(name, size);
         }
 
         Ok(ValidatedSchema {
