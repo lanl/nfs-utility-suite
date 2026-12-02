@@ -36,7 +36,7 @@ impl Array {
             ArrayKind::UserType(ty) => {
                 buf.add_line(&format!("let mut {name} = Vec::new();"));
                 buf.add_line("let mut input2 = input;");
-                buf.block_statement("for _i in 0..len", |buf| {
+                buf.block_statement("for _ in 0..len", |buf| {
                     buf.add_line("let input = input2;");
                     ty.deserialize_inline("item", buf, tab);
                     buf.add_line("input2 = input;");
