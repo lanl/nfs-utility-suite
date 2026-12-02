@@ -24,7 +24,7 @@ impl ValidatedStruct {
             buf.add_line("let mut offset = 0;");
             for (decl, _) in &self.members {
                 buf.add_line(&format!("// {}:", decl.name));
-                decl.serialize_no_alloc_inline(None, buf, tab);
+                decl.serialize_no_alloc_inline(None, Context::Reference, buf, tab);
             }
             buf.add_line("offset");
         });
@@ -49,8 +49,12 @@ impl ValidatedUnion {
         buf.code_block("match &self.inner", |buf| {
             buf.code_block("Some(val) => ", |buf| {
                 buf.serialize_int(1);
-                self.true_arm()
-                    .serialize_no_alloc_inline(Some("val"), buf, tab);
+                self.true_arm().serialize_no_alloc_inline(
+                    Some("val"),
+                    Context::Reference,
+                    buf,
+                    tab,
+                );
             });
             buf.code_block("None => ", |buf| buf.serialize_int(0));
         });
@@ -86,6 +90,7 @@ impl NamedDeclaration {
     pub(super) fn serialize_no_alloc_inline(
         &self,
         override_name: Option<&str>,
+        context: Context,
         buf: &mut CodeBuf,
         tab: &SymbolTable,
     ) {
@@ -94,22 +99,30 @@ impl NamedDeclaration {
             None => format!("self.{}", self.name),
         };
         match &self.kind {
-            DeclarationKind::Scalar(ty) => ty.serialize_no_alloc_inline(&var_name, buf, tab),
-            DeclarationKind::Array(a) => a.serialize_no_alloc_inline(&var_name, buf, tab),
+            DeclarationKind::Scalar(ty) => {
+                ty.serialize_no_alloc_inline(&var_name, context, buf, tab)
+            }
+            DeclarationKind::Array(a) => a.serialize_no_alloc_inline(&var_name, context, buf, tab),
             DeclarationKind::Optional(ty) => {
-                ty.serialize_optional_no_alloc_inline(&var_name, buf, tab)
+                ty.serialize_optional_no_alloc_inline(&var_name, context, buf, tab)
             }
         }
     }
 }
 
 impl Array {
-    fn serialize_no_alloc_inline(&self, var_name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
+    fn serialize_no_alloc_inline(
+        &self,
+        var_name: &str,
+        context: Context,
+        buf: &mut CodeBuf,
+        tab: &SymbolTable,
+    ) {
         self.encode_size(var_name, buf, tab);
 
         if let ArrayKind::UserType(ty) = &self.kind {
             buf.block_statement(&format!("for item in {var_name}.iter()"), |buf| {
-                ty.serialize_no_alloc_inline("item", buf, tab);
+                ty.serialize_no_alloc_inline("item", Context::NoReference, buf, tab);
             });
 
             return;
@@ -117,8 +130,12 @@ impl Array {
 
         match &self.kind {
             ArrayKind::Byte => {
+                let prefix = match context {
+                    Context::NoReference => "",
+                    Context::Reference => "&",
+                };
                 buf.add_line(&format!(
-                    "buf[offset..offset + {var_name}.len()].copy_from_slice(&{var_name});"
+                    "buf[offset..offset + {var_name}.len()].copy_from_slice({prefix}{var_name});"
                 ));
             }
             ArrayKind::Ascii => {
@@ -157,13 +174,19 @@ impl Array {
 }
 
 impl XdrType {
-    fn serialize_no_alloc_inline(&self, var_name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
+    fn serialize_no_alloc_inline(
+        &self,
+        var_name: &str,
+        context: Context,
+        buf: &mut CodeBuf,
+        tab: &SymbolTable,
+    ) {
         match self {
             XdrType::Name(name) => {
                 let definition = tab.lookup_definition(name);
                 if let ValidatedDefinition::TypeDef(ref tdef) = *definition {
                     tdef.decl
-                        .serialize_no_alloc_inline(Some(var_name), buf, tab);
+                        .serialize_no_alloc_inline(Some(var_name), context, buf, tab);
                     return;
                 };
 
@@ -184,18 +207,24 @@ impl XdrType {
         };
     }
 
-    fn serialize_optional_no_alloc_inline(&self, name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
+    fn serialize_optional_no_alloc_inline(
+        &self,
+        name: &str,
+        context: Context,
+        buf: &mut CodeBuf,
+        tab: &SymbolTable,
+    ) {
         if self.self_referential_optional(tab) {
             buf.code_block(&format!("for item in {name}.iter()"), |buf| {
                 buf.serialize_int(1);
-                self.serialize_no_alloc_inline("item", buf, tab);
+                self.serialize_no_alloc_inline("item", context, buf, tab);
             });
             buf.serialize_int(0);
         } else {
             buf.block_statement(&format!("match &{name}"), |buf| {
                 buf.code_block("Some(inner) => ", |buf| {
                     buf.serialize_int(1);
-                    self.serialize_no_alloc_inline("inner", buf, tab);
+                    self.serialize_no_alloc_inline("inner", context, buf, tab);
                 });
                 buf.code_block("None => ", |buf| {
                     buf.serialize_int(0);
