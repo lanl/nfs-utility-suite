@@ -36,7 +36,12 @@ pub enum TokenKind {
     Long,
     Hyper,
     Opaque,
+
+    Int32,
+    UInt32,
+    Int64,
     UInt64,
+
     String,
     Void,
 
@@ -171,6 +176,9 @@ impl<'src> Scanner<'src> {
             "int" => TokenKind::Int,
             "long" => TokenKind::Long,
             "hyper" => TokenKind::Hyper,
+            "int32_t" => TokenKind::Int32,
+            "uint32_t" => TokenKind::UInt32,
+            "int64_t" => TokenKind::Int64,
             "uint64_t" => TokenKind::UInt64,
             "opaque" => TokenKind::Opaque,
             "string" => TokenKind::String,

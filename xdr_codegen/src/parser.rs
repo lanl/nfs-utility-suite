@@ -270,6 +270,15 @@ impl<'src> Parser<'src> {
             TokenKind::Int => {
                 panic!("Only unsigned integers are supported for union discriminants.")
             }
+            TokenKind::UInt32 => {
+                self.xdr_union_discriminant_remainder();
+                let (arms, default_arm) = self.xdr_union_enum_body();
+                XdrUnionBody::Enum(XdrUnionEnumBody {
+                    discriminant: None,
+                    arms,
+                    default_arm,
+                })
+            }
             TokenKind::Unsigned => {
                 match self.peek().kind {
                     TokenKind::Int => {
@@ -500,7 +509,12 @@ impl<'src> Parser<'src> {
             TokenKind::Int => XdrType::Int,
             TokenKind::Long => XdrType::Int,
             TokenKind::Hyper => XdrType::Hyper,
+
+            TokenKind::Int32 => XdrType::Int,
+            TokenKind::UInt32 => XdrType::UInt,
+            TokenKind::Int64 => XdrType::Hyper,
             TokenKind::UInt64 => XdrType::UHyper,
+
             TokenKind::Float => XdrType::Float,
             TokenKind::Double => XdrType::Double,
             TokenKind::Quadruple => XdrType::Quadruple,
