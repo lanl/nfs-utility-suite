@@ -69,3 +69,8 @@ struct LimitedOpaqueArray {
 struct UnlimitedArrayOfLimited {
     LimitedOpaqueArray a<>;
 };
+
+typedef opaque fixed_size_array[16];
+struct has_array_list {
+        fixed_size_array array_list<>;
+};

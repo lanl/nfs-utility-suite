@@ -38,7 +38,7 @@ impl Array {
             )),
             ArrayKind::UserType(ty) => {
                 buf.block_statement(&format!("for item in {name}.iter()"), |buf| {
-                    ty.serialize_inline("item", context, buf, tab);
+                    ty.serialize_inline("item", Context::NoReference, buf, tab);
                 });
             }
         };

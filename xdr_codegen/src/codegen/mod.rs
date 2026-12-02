@@ -616,7 +616,12 @@ impl ValidatedUnion {
                             if alloc {
                                 n.serialize_inline(Some("inner"), Context::NoReference, buf, tab);
                             } else {
-                                n.serialize_no_alloc_inline(Some("inner"), buf, tab);
+                                n.serialize_no_alloc_inline(
+                                    Some("inner"),
+                                    Context::Reference,
+                                    buf,
+                                    tab,
+                                );
                             }
                         });
                     }
