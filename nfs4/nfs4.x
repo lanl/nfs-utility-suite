@@ -59,6 +59,26 @@
 %#endif /* _AUTH_SYS_DEFINE_FOR_NFSv41 */
 
 /*
+ * auth_flavor and authsys_parms are included "by hand" from the RFC 5331 spec,
+ * because the present XDR implementation does not support #include.
+ */
+
+enum auth_flavor {
+	AUTH_NONE       = 0,
+	AUTH_SYS        = 1,
+	/* AUTH_SHORT and AUTH_DH elided. */
+	RPCSEC_GSS      = 6
+};
+
+struct authsys_parms {
+	unsigned int stamp;
+	string machinename<255>;
+	unsigned int uid;
+	unsigned int gid;
+	unsigned int gids<16>;
+};
+
+/*
  * Basic typedefs for RFC 1832 data type definitions
  */
 
