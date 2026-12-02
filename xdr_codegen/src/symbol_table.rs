@@ -26,6 +26,26 @@ impl ValidatedSymbolTable {
     }
 
     pub fn insert_definition(&mut self, name: String, def: ValidatedDefinition) {
+        if let ValidatedDefinition::Enum(ref e) = def {
+            // Enumeration variants are added to the global symbol table as constants:
+            for variant in &e.variants {
+                let name = variant.0.clone();
+                let value: u64 = variant
+                    .1
+                    .try_into()
+                    .expect("Enum variants < 0 are not supported.");
+
+                let var_def = ValidatedDefinition::Const(ConstDefinition {
+                    name: name.clone(),
+                    value,
+                });
+
+                if self.tab.insert(name.clone(), var_def).is_some() {
+                    panic!("Error: multiple definitions of '{name}'.");
+                }
+            }
+        }
+
         if self.tab.insert(name.clone(), def).is_some() {
             panic!("Error: multiple definitions of '{name}'.");
         }
