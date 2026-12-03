@@ -1,0 +1,15 @@
+[package]
+name = "nfs4"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "nfs4"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+xdr_lib = { path = "../xdr_lib" }
+
+[build-dependencies]
+xdr_codegen = { path = "../xdr_codegen" }

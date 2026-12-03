@@ -9,6 +9,24 @@ use crate::symbol_table::SymbolTable;
 const DESERIALIZE_SIGNATURE: &str =
     "pub fn deserialize(input: &[u8]) -> xdr_lib::Result<(Self, &[u8])>";
 
+/// When deserializing arrays of arrays, using the name `item` for the element of each array results
+/// in name shadowing that prevents the code from compiling:
+///
+///   let item = Vec::new();
+///   for i in 0..len {
+///      let item = Obj::deserialize(...);
+///      item.push(item);
+///   }
+///
+/// In order to avoid this sort of collision, a suffix is appended to the name "item" if needed.
+fn item_name_no_collision(name: &str) -> String {
+    if name.starts_with("item") {
+        format!("{name}_1")
+    } else {
+        "item".to_owned()
+    }
+}
+
 impl Array {
     pub(super) fn deserialize_inline(&self, name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         match &self.size {
@@ -33,9 +51,10 @@ impl Array {
                 buf.add_line("let mut input2 = input;");
                 buf.block_statement("for _ in 0..len", |buf| {
                     buf.add_line("let input = input2;");
-                    ty.deserialize_inline("item", buf, tab);
+                    let item = item_name_no_collision(name);
+                    ty.deserialize_inline(&item, buf, tab);
                     buf.add_line("input2 = input;");
-                    buf.add_line(&format!("{name}.push(item);"));
+                    buf.add_line(&format!("{name}.push({item});"));
                 });
                 buf.add_line("let input = input2;");
                 if let ArraySize::Fixed(len) = &self.size {
