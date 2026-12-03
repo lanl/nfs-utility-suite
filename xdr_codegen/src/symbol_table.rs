@@ -12,14 +12,14 @@ use crate::{
 pub type SizeTab = HashMap<String, DefinitionSize>;
 
 #[derive(Debug)]
-pub struct ValidatedSymbolTable {
+pub struct SymbolTable {
     tab: HashMap<UnresolvedName, ValidatedDefinition>,
     size_tab: SizeTab,
 }
 
-impl ValidatedSymbolTable {
-    pub fn new_empty() -> ValidatedSymbolTable {
-        ValidatedSymbolTable {
+impl SymbolTable {
+    pub fn new_empty() -> SymbolTable {
+        SymbolTable {
             tab: HashMap::<String, ValidatedDefinition>::new(),
             size_tab: SizeTab::new(),
         }

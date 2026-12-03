@@ -4,7 +4,7 @@
 // Non-allocating serialization routines for XDR data types.
 
 use super::*;
-use crate::symbol_table::ValidatedSymbolTable;
+use crate::symbol_table::SymbolTable;
 
 impl ValidatedStruct {
     /// Output a non-allocating serialization routine for this ValidatedStruct.
@@ -18,7 +18,7 @@ impl ValidatedStruct {
     ///     pub fn serialize(&self, buf: &mut [u8]) -> usize {
     ///         ...
     ///     }
-    pub(super) fn serialize_no_alloc(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn serialize_no_alloc(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.add_line("#[inline(always)]");
         buf.code_block("pub fn serialize(&self, buf: &mut [u8]) -> usize", |buf| {
             buf.add_line("let mut offset = 0;");
@@ -32,7 +32,7 @@ impl ValidatedStruct {
 }
 
 impl ValidatedUnion {
-    pub(super) fn serialize_no_alloc(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn serialize_no_alloc(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.add_line("#[inline(always)]");
         buf.code_block("pub fn serialize(&self, buf: &mut [u8]) -> usize", |buf| {
             buf.add_line("let mut offset = 0;");
@@ -45,7 +45,7 @@ impl ValidatedUnion {
         });
     }
 
-    fn serialize_no_alloc_bool(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn serialize_no_alloc_bool(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block("match &self.inner", |buf| {
             buf.code_block("Some(val) => ", |buf| {
                 buf.serialize_int(1);
@@ -87,7 +87,7 @@ impl NamedDeclaration {
         &self,
         override_name: Option<&str>,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         let var_name = match override_name {
             Some(name) => name.to_string(),
@@ -104,12 +104,7 @@ impl NamedDeclaration {
 }
 
 impl Array {
-    fn serialize_no_alloc_inline(
-        &self,
-        var_name: &str,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    fn serialize_no_alloc_inline(&self, var_name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         self.encode_size(var_name, buf, tab);
 
         if let ArrayKind::UserType(ty) = &self.kind {
@@ -142,7 +137,7 @@ impl Array {
     ///
     /// For limited-size arrays, this adds an assert that the user does not try to encode an array
     /// exceeding the limit.
-    fn encode_size(&self, var_name: &str, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn encode_size(&self, var_name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         match &self.size {
             // The length of a fixed-length array does not need to be encoded.
             ArraySize::Fixed(_) => return,
@@ -162,12 +157,7 @@ impl Array {
 }
 
 impl XdrType {
-    fn serialize_no_alloc_inline(
-        &self,
-        var_name: &str,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    fn serialize_no_alloc_inline(&self, var_name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         match self {
             XdrType::Name(name) => {
                 let definition = tab.lookup_definition(name);
@@ -194,12 +184,7 @@ impl XdrType {
         };
     }
 
-    fn serialize_optional_no_alloc_inline(
-        &self,
-        name: &str,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    fn serialize_optional_no_alloc_inline(&self, name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         if self.self_referential_optional(tab) {
             buf.code_block(&format!("for item in {name}.iter()"), |buf| {
                 buf.serialize_int(1);

@@ -1,7 +1,7 @@
 use super::*;
 
 impl ValidatedDefinition {
-    pub(super) fn definition_zcopy(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn definition_zcopy(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         match self {
             ValidatedDefinition::Const(_) => {}
             ValidatedDefinition::Enum(_) => {}
@@ -15,7 +15,7 @@ impl ValidatedDefinition {
         }
     }
 
-    fn as_zcopy_deser_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    fn as_zcopy_deser_type_name(&self, tab: &SymbolTable) -> String {
         match self {
             ValidatedDefinition::Struct(s) => format!("{}Reader<'a>", s.name),
             ValidatedDefinition::Enum(e) => e.name.to_string(),
@@ -31,7 +31,7 @@ impl ValidatedDefinition {
 }
 
 impl NamedDeclaration {
-    pub(super) fn as_zcopy_dser_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    pub(super) fn as_zcopy_dser_type_name(&self, tab: &SymbolTable) -> String {
         match &self.kind {
             DeclarationKind::Scalar(s) => s.as_zcopy_deser_type_name(tab),
             DeclarationKind::Array(arr) => arr.as_zcopy_deser_type_name(tab),
@@ -42,7 +42,7 @@ impl NamedDeclaration {
     pub(super) fn get_size_inline_zcopy(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
 
         fallible_parent: bool,
         member_name: Option<String>,
@@ -71,7 +71,7 @@ impl NamedDeclaration {
     pub(super) fn deserialize_inline_zcopy(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         fallible_parent: bool,
         member_name: Option<String>,
         eof_tail: bool,
@@ -101,7 +101,7 @@ impl NamedDeclaration {
         }
     }
 
-    fn maybe_enum(&self, tab: &ValidatedSymbolTable) -> Option<ValidatedEnum> {
+    fn maybe_enum(&self, tab: &SymbolTable) -> Option<ValidatedEnum> {
         match &self.kind {
             DeclarationKind::Scalar(XdrType::Name(n)) => {
                 let val = tab.lookup_definition(n);
@@ -117,7 +117,7 @@ impl NamedDeclaration {
 }
 
 impl XdrType {
-    pub(super) fn as_zcopy_deser_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    pub(super) fn as_zcopy_deser_type_name(&self, tab: &SymbolTable) -> String {
         match self {
             XdrType::Int => "i32".to_string(),
             XdrType::UInt => "u32".to_string(),
@@ -131,7 +131,7 @@ impl XdrType {
         }
     }
 
-    fn optional_type_name_zcopy(&self, tab: &ValidatedSymbolTable) -> String {
+    fn optional_type_name_zcopy(&self, tab: &SymbolTable) -> String {
         let inner_type = self.as_zcopy_deser_type_name(tab);
 
         if self.self_referential_optional(tab) {
@@ -144,7 +144,7 @@ impl XdrType {
     pub(super) fn get_size_inline_zcopy(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
 
         fallible_parent: bool,
         member_name: Option<String>,
@@ -192,7 +192,7 @@ impl XdrType {
     pub(super) fn get_optional_size_inline_zcopy(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         fallible_parent: bool,
         reader_name: Option<String>,
         cache_name: Option<&str>,
@@ -251,7 +251,7 @@ impl XdrType {
     pub(super) fn deserialize_inline_zcopy(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         fallible_parent: bool,
         member_name: Option<String>,
         eof_tail: bool,
@@ -285,7 +285,7 @@ impl XdrType {
     pub(super) fn deserialize_optional_inline_zcopy(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         fallible_parent: bool,
         cache_name: Option<&str>,
         eof_tail: bool,
@@ -329,7 +329,7 @@ impl XdrType {
     }
 
     // returns (name, fallible)
-    fn deserialize_method_zcopy(&self, tab: &ValidatedSymbolTable) -> (String, bool) {
+    fn deserialize_method_zcopy(&self, tab: &SymbolTable) -> (String, bool) {
         match self {
             XdrType::Int => ("xdr_lib::get_i32_infallible".to_string(), false),
             XdrType::UInt => ("xdr_lib::get_u32_infallible".to_string(), false),
@@ -351,7 +351,7 @@ impl XdrType {
 }
 
 impl ValidatedStruct {
-    fn definition_zcopy(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn definition_zcopy(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         let self_ref_last = if self.contains_self_ref_opt && !self.eof_tail {
             self.members.last()
         } else if self.contains_self_ref_opt && self.eof_tail {
@@ -497,11 +497,7 @@ impl ValidatedStruct {
         );
     }
 
-    pub(super) fn deserialize_definition_zcopy(
-        &self,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    pub(super) fn deserialize_definition_zcopy(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block("fn validate(self) -> xdr_lib::Result<Self>", |buf| {
             let mut self_ref_last = false;
             let last = if self.contains_self_ref_opt && !self.eof_tail {
@@ -667,7 +663,7 @@ impl ValidatedEnum {
 }
 
 impl Array {
-    pub(super) fn as_zcopy_deser_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    pub(super) fn as_zcopy_deser_type_name(&self, tab: &SymbolTable) -> String {
         match &self.kind {
             ArrayKind::Ascii => "&'a std::ffi::OsStr".to_string(),
             ArrayKind::Byte => "&'a [u8]".to_string(),
@@ -680,14 +676,14 @@ impl Array {
         }
     }
 
-    pub(super) fn zcopy_gen_inner_type(&self, tab: &ValidatedSymbolTable) -> String {
+    pub(super) fn zcopy_gen_inner_type(&self, tab: &SymbolTable) -> String {
         match &self.kind {
             ArrayKind::Ascii | ArrayKind::Byte => "u8".to_string(),
             ArrayKind::UserType(ty) => ty.as_zcopy_deser_type_name(tab),
         }
     }
 
-    pub(super) fn get_size_inline_zcopy(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn get_size_inline_zcopy(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.add_line(&self.array_count_extractor(Some("length"), tab, true, true));
 
         if let Some(elem_width) = self.elem_size(tab) {
@@ -715,7 +711,7 @@ impl Array {
     pub(super) fn deserialize_inline_zcopy(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         fallible_parent: bool,
     ) {
         buf.add_line(&self.array_count_extractor(Some("length"), tab, true, fallible_parent));
@@ -734,11 +730,7 @@ impl Array {
 }
 
 impl ValidatedUnion {
-    pub(super) fn deserialize_definition_zcopy(
-        &self,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    pub(super) fn deserialize_definition_zcopy(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block(&format!("impl<'a> {}Reader<'a>", self.name), |buf| {
             buf.code_block(
                 &format!(
@@ -752,7 +744,7 @@ impl ValidatedUnion {
         });
     }
 
-    pub(super) fn get_type_zcopy(&self, tab: &ValidatedSymbolTable) -> String {
+    pub(super) fn get_type_zcopy(&self, tab: &SymbolTable) -> String {
         if self.is_option() {
             format!(
                 "Option<{}>",
@@ -768,7 +760,7 @@ impl ValidatedUnion {
         }
     }
 
-    pub(super) fn definition_zcopy(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn definition_zcopy(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block(
             &format!("impl<'a> xdr_lib::Reader<'a> for {}Reader<'a>", self.name),
             |buf| {
@@ -824,12 +816,7 @@ impl ValidatedUnion {
         };
     }
 
-    pub(super) fn definition_bool_zcopy(
-        &self,
-        name: &str,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    pub(super) fn definition_bool_zcopy(&self, name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         // XXX: A Bool union nearly always has Void for the false arm.
         // Until I see an example where this is not the case, express it as an Option.
         let inner_type = self.true_arm().as_zcopy_dser_type_name(tab);
@@ -840,7 +827,7 @@ impl ValidatedUnion {
         });
     }
 
-    pub(super) fn deserialize_bool_zcopy(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn deserialize_bool_zcopy(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.add_line("if _input.len() < 4 { return Err(xdr_lib::DeserializeError); }");
         buf.add_line("let has_val = xdr_lib::get_i32_infallible(_input);");
         buf.code_block("match has_val", |buf| {
@@ -869,7 +856,7 @@ impl ValidatedUnion {
     pub(super) fn get_size_inline_bool_zcopy(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         _fallible_parent: bool,
         _cache_name: Option<String>,
     ) {
@@ -888,12 +875,7 @@ impl ValidatedUnion {
         });
     }
 
-    pub(super) fn definition_enum_zcopy(
-        &self,
-        name: &str,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    pub(super) fn definition_enum_zcopy(&self, name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         // For the zcopy version of this, we still need the enum definition as a return type
         // in the Reader we generate.
 
@@ -935,7 +917,7 @@ impl ValidatedUnion {
         &self,
         u_name: &str,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         buf.add_line("if _input.len() < 4 { return Err(xdr_lib::DeserializeError); }");
         buf.add_line("let discriminant = xdr_lib::get_i32_infallible(_input);");
@@ -979,7 +961,7 @@ impl ValidatedUnion {
         &self,
         u_name: &str,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         buf.code_block("Ok(4usize + match &self.inner", |buf| {
             for arm in self.arms() {

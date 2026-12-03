@@ -4,7 +4,7 @@
 // Allocating serialization routines for XDR data types.
 
 use super::*;
-use crate::symbol_table::ValidatedSymbolTable;
+use crate::symbol_table::SymbolTable;
 
 impl Array {
     pub(super) fn serialize_inline(
@@ -12,7 +12,7 @@ impl Array {
         name: &str,
         context: Context,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         match &self.size {
             ArraySize::Fixed(_) => {} // Fixed-size array does not need length encoded
@@ -65,7 +65,7 @@ impl NamedDeclaration {
         override_name: Option<&str>,
         context: Context,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         let var_name = match override_name {
             Some(over) => over.to_string(),
@@ -86,7 +86,7 @@ impl NamedDeclaration {
 }
 
 impl ValidatedUnion {
-    pub(super) fn serialize_definition(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn serialize_definition(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block("pub fn serialize_alloc(&self) -> Vec<u8>", |buf| {
             if self.is_option() {
                 self.serialize_bool(buf, tab);
@@ -96,7 +96,7 @@ impl ValidatedUnion {
         });
     }
 
-    fn serialize_bool(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn serialize_bool(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block("match &self.inner", |buf| {
             buf.code_block("Some(val) => ", |buf| {
                 buf.add_line("let mut buf = 1_u32.to_be_bytes().to_vec();");
@@ -110,7 +110,7 @@ impl ValidatedUnion {
 }
 
 impl ValidatedStruct {
-    pub(super) fn serialize_definition(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn serialize_definition(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block("pub fn serialize_alloc(&self) -> Vec<u8>", |buf| {
             buf.add_line("let mut buf = Vec::new();");
             for (decl, _) in self.members.iter() {
@@ -141,7 +141,7 @@ impl XdrType {
         var_name: &str,
         context: Context,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         // Handle typedefs specially by finding their underlying type:
         if let XdrType::Name(name) = self {
@@ -164,7 +164,7 @@ impl XdrType {
         name: &str,
         context: Context,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         if self.self_referential_optional(tab) {
             buf.code_block(&format!("for item in {name}.iter()"), |buf| {

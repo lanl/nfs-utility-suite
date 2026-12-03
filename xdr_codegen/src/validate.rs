@@ -8,7 +8,7 @@ use crate::{ast::*, ir::*, symbol_table::*, XdrError};
 #[derive(Debug)]
 pub struct ValidatedSchema {
     /// This owns the definitions of the... definitions.
-    pub symbol_table: ValidatedSymbolTable,
+    pub symbol_table: SymbolTable,
 
     /// This list exists so that codegen can output code for types in the same order as those types
     /// appear in the source. The `String`s are keys into the `symbol_table`.
@@ -19,7 +19,7 @@ pub struct ValidatedSchema {
 }
 
 impl ValidatedDefinition {
-    pub fn size(&self, validated_symbol_table: &ValidatedSymbolTable) -> DefinitionSize {
+    pub fn size(&self, tab: &SymbolTable) -> DefinitionSize {
         match self {
             ValidatedDefinition::Const(_) => DefinitionSize {
                 known: 4, // When used as an enum discriminant, the size is 4. Otherwise, this could
@@ -29,7 +29,7 @@ impl ValidatedDefinition {
             },
             ValidatedDefinition::TypeDef(type_def) => match &type_def.decl.kind {
                 DeclarationKind::Scalar(xdr_type) => {
-                    if let Some(size) = xdr_type.size(validated_symbol_table) {
+                    if let Some(size) = xdr_type.size(tab) {
                         DefinitionSize {
                             known: size,
                             deps: Vec::new(),
@@ -42,7 +42,7 @@ impl ValidatedDefinition {
                     }
                 }
                 DeclarationKind::Array(array) => {
-                    let arr_size = array.size(validated_symbol_table);
+                    let arr_size = array.size(tab);
                     if let Some(arr_size) = arr_size {
                         DefinitionSize {
                             known: arr_size,
@@ -76,24 +76,24 @@ impl ValidatedSchema {
     ///
     /// (For now, it only checks some errors, so finding errors during codegen is still possible.)
     pub fn validate(mut schema: Schema) -> crate::Result<ValidatedSchema> {
-        let mut validated_symbol_table = ValidatedSymbolTable::new_empty();
+        let mut tab = SymbolTable::new_empty();
         let mut definition_list = Vec::new();
 
         for definition in schema.definitions.drain(..) {
             let name = definition.get_name().to_string();
-            let validated_definition = definition.validate(&validated_symbol_table)?;
+            let validated_definition = definition.validate(&tab)?;
 
-            let size = validated_definition.size(&validated_symbol_table);
+            let size = validated_definition.size(&tab);
 
-            validated_symbol_table.insert_definition(name.clone(), validated_definition);
+            tab.insert_definition(name.clone(), validated_definition);
 
             definition_list.push(name.clone());
 
-            validated_symbol_table.insert_size(name, size);
+            tab.insert_size(name, size);
         }
 
         Ok(ValidatedSchema {
-            symbol_table: validated_symbol_table,
+            symbol_table: tab,
             definition_list,
             programs: schema.programs,
             contains_string: schema.contains_string,
@@ -102,7 +102,7 @@ impl ValidatedSchema {
 }
 
 impl Definition {
-    fn validate(self, tab: &ValidatedSymbolTable) -> crate::Result<ValidatedDefinition> {
+    fn validate(self, tab: &SymbolTable) -> crate::Result<ValidatedDefinition> {
         let ret = match self {
             Definition::Const(cdef) => ValidatedDefinition::Const(ConstDefinition {
                 name: cdef.name,
@@ -126,7 +126,7 @@ impl Definition {
 }
 
 impl XdrEnum {
-    fn validate(self, tab: &ValidatedSymbolTable) -> ValidatedEnum {
+    fn validate(self, tab: &SymbolTable) -> ValidatedEnum {
         let variants = self
             .variants
             .into_iter()
@@ -156,7 +156,7 @@ impl XdrEnum {
 }
 
 impl XdrType {
-    pub fn size(&self, tab: &ValidatedSymbolTable) -> Option<usize> {
+    pub fn size(&self, tab: &SymbolTable) -> Option<usize> {
         match self {
             XdrType::Int | XdrType::UInt | XdrType::Float | XdrType::Bool => Some(4),
             XdrType::Hyper | XdrType::UHyper | XdrType::Double => Some(8),
@@ -174,7 +174,7 @@ impl XdrType {
 }
 
 impl Array {
-    fn size(&self, tab: &ValidatedSymbolTable) -> Option<usize> {
+    fn size(&self, tab: &SymbolTable) -> Option<usize> {
         match &self.size {
             ArraySize::Fixed(value) => {
                 let count = match value {
@@ -209,7 +209,7 @@ impl Declaration {
         }
     }
 
-    fn size(&self, tab: &ValidatedSymbolTable) -> Option<usize> {
+    fn size(&self, tab: &SymbolTable) -> Option<usize> {
         if let Declaration::Named(m) = self {
             m.size(tab)
         } else {
@@ -219,7 +219,7 @@ impl Declaration {
 }
 
 impl NamedDeclaration {
-    pub fn size(&self, tab: &ValidatedSymbolTable) -> Option<usize> {
+    pub fn size(&self, tab: &SymbolTable) -> Option<usize> {
         match &self.kind {
             DeclarationKind::Scalar(xdr_type) => xdr_type.size(tab),
             DeclarationKind::Array(array) => array.size(tab),
@@ -229,7 +229,7 @@ impl NamedDeclaration {
 }
 
 impl XdrStruct {
-    fn validate(mut self, tab: &ValidatedSymbolTable) -> crate::Result<ValidatedStruct> {
+    fn validate(mut self, tab: &SymbolTable) -> crate::Result<ValidatedStruct> {
         // if the last member is a self referential optional, we can remove it
         let has_self_reference = self.self_referential_optional(tab)?;
         if has_self_reference {
@@ -292,11 +292,7 @@ impl XdrStruct {
         })
     }
 
-    fn member_is_self_referential(
-        &self,
-        decl: &NamedDeclaration,
-        tab: &ValidatedSymbolTable,
-    ) -> bool {
+    fn member_is_self_referential(&self, decl: &NamedDeclaration, tab: &SymbolTable) -> bool {
         match &decl.kind {
             DeclarationKind::Optional(xdr_type) => xdr_type.self_referential_optional(tab),
             DeclarationKind::Scalar(xdr_type) => xdr_type.self_referential_optional(tab),
@@ -316,7 +312,7 @@ impl XdrStruct {
     /// the struct. If such a member occurred in the middle of a struct, it would complicate
     /// correct [de]seriailizing, but I've never seen such a struct in an actual protocol
     /// definition, so simply don't allow it.
-    fn self_referential_optional(&self, tab: &ValidatedSymbolTable) -> crate::Result<bool> {
+    fn self_referential_optional(&self, tab: &SymbolTable) -> crate::Result<bool> {
         let mut self_referential_optional = false;
         for member in self.members.iter() {
             if self_referential_optional {
@@ -332,7 +328,7 @@ impl XdrStruct {
 }
 
 impl XdrUnionBoolBody {
-    fn validate(self, u_name: String, _tab: &ValidatedSymbolTable) -> ValidatedDefinition {
+    fn validate(self, u_name: String, _tab: &SymbolTable) -> ValidatedDefinition {
         if matches!(self.false_arm, Declaration::Named(_)) {
             return self.validate_nonvoid_false_arm(u_name);
         }
@@ -391,7 +387,7 @@ impl XdrUnionBoolBody {
 }
 
 impl XdrUnionEnumBody {
-    fn validate(mut self, u_name: String, tab: &ValidatedSymbolTable) -> ValidatedDefinition {
+    fn validate(mut self, u_name: String, tab: &SymbolTable) -> ValidatedDefinition {
         let size = self.get_size(u_name.clone(), tab);
         let overall_size = DefinitionSize {
             known: size.known + 4,
@@ -428,7 +424,7 @@ impl XdrUnionEnumBody {
         })
     }
 
-    fn get_size(&mut self, u_name: String, tab: &ValidatedSymbolTable) -> DefinitionSize {
+    fn get_size(&mut self, u_name: String, tab: &SymbolTable) -> DefinitionSize {
         let Some(discriminant_name) = &self.discriminant else {
             return DefinitionSize {
                 known: 0,
@@ -525,7 +521,7 @@ impl XdrUnionEnumBody {
     /// Resolve the identifiers for the union's arms to their integer values. The identifiers will
     /// either be enum variants if the discriminant is an enum, or constants if the discriminant is
     /// an int.
-    fn resolve_arms(&self, tab: &ValidatedSymbolTable) -> Vec<ValidatedUnionArm> {
+    fn resolve_arms(&self, tab: &SymbolTable) -> Vec<ValidatedUnionArm> {
         self.arms
             .iter()
             .map(|arm| {
@@ -581,7 +577,7 @@ impl ValidatedEnum {
 fn is_declaration_option_of_name(
     outer_name: &str,
     n: &NamedDeclaration,
-    tab: &ValidatedSymbolTable,
+    tab: &SymbolTable,
 ) -> bool {
     match &n.kind {
         DeclarationKind::Optional(ty) => {

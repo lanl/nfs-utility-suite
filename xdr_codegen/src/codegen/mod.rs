@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use crate::ast::*;
 use crate::ir::*;
-use crate::symbol_table::ValidatedSymbolTable;
+use crate::symbol_table::SymbolTable;
 use crate::validate::*;
 
 mod alloc;
@@ -117,7 +117,7 @@ impl Program {
 
 impl ValidatedDefinition {
     /// The definition for the type.
-    fn definition(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable, params: &Params) {
+    fn definition(&self, buf: &mut CodeBuf, tab: &SymbolTable, params: &Params) {
         if params.zcopy {
             self.definition_zcopy(buf, tab);
         }
@@ -125,7 +125,7 @@ impl ValidatedDefinition {
         self.definition_copy(buf, tab, params);
     }
 
-    fn definition_copy(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable, params: &Params) {
+    fn definition_copy(&self, buf: &mut CodeBuf, tab: &SymbolTable, params: &Params) {
         match self {
             ValidatedDefinition::Const(c) => {
                 buf.add_line(&format!(
@@ -152,7 +152,7 @@ impl ValidatedDefinition {
     }
 
     /// The impl block for the type, including its serialize and deserialize methods.
-    fn implementation(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable, params: &Params) {
+    fn implementation(&self, buf: &mut CodeBuf, tab: &SymbolTable, params: &Params) {
         match self {
             ValidatedDefinition::Enum(e) => {
                 e.codegen(buf, params);
@@ -180,7 +180,7 @@ impl ValidatedDefinition {
     ///    typedef unsigned long uint32;   u32
     ///    typedef uid3 uint32             u32     (resolves via above typedef)
     ///    struct blah { /* ... */ };      blah
-    fn as_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    fn as_type_name(&self, tab: &SymbolTable) -> String {
         match self {
             ValidatedDefinition::Struct(s) => s.name.to_string(),
             ValidatedDefinition::Enum(e) => e.name.to_string(),
@@ -194,7 +194,7 @@ impl ValidatedDefinition {
         }
     }
 
-    fn is_reader(&self, tab: &ValidatedSymbolTable) -> bool {
+    fn is_reader(&self, tab: &SymbolTable) -> bool {
         match self {
             ValidatedDefinition::Struct(_) | ValidatedDefinition::Union(_) => true,
             ValidatedDefinition::TypeDef(t) => match &t.decl.kind {
@@ -216,7 +216,7 @@ impl ValidatedDefinition {
 }
 
 impl Value {
-    fn as_const(&self, tab: &ValidatedSymbolTable) -> u64 {
+    fn as_const(&self, tab: &SymbolTable) -> u64 {
         match self {
             Value::Int(i) => *i,
             Value::Name(name) => tab.lookup_definition(name).as_const(),
@@ -232,7 +232,7 @@ enum Context {
 
 impl Array {
     // XXX: represent arrays as slices instead of as vectors?
-    fn as_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    fn as_type_name(&self, tab: &SymbolTable) -> String {
         let inner_type = match &self.kind {
             ArrayKind::Ascii => {
                 return match &self.size {
@@ -264,7 +264,7 @@ impl Array {
         }
     }
 
-    fn default_value(&self, tab: &ValidatedSymbolTable) -> String {
+    fn default_value(&self, tab: &SymbolTable) -> String {
         match &self.size {
             ArraySize::Fixed(v) => self.fixed_length_array_initializer(v, tab),
             _ => match &self.kind {
@@ -274,7 +274,7 @@ impl Array {
         }
     }
 
-    fn fixed_length_array_initializer(&self, val: &Value, tab: &ValidatedSymbolTable) -> String {
+    fn fixed_length_array_initializer(&self, val: &Value, tab: &SymbolTable) -> String {
         let inner_type = match &self.kind {
             ArrayKind::Ascii => "std::ffi::OsString".to_string(),
             ArrayKind::Byte => "u8".to_string(),
@@ -301,7 +301,7 @@ impl Array {
         buf.contents
     }
 
-    fn elem_size(&self, tab: &ValidatedSymbolTable) -> Option<usize> {
+    fn elem_size(&self, tab: &SymbolTable) -> Option<usize> {
         match &self.kind {
             ArrayKind::Byte | ArrayKind::Ascii => Some(1),
             ArrayKind::UserType(xdr_type) => xdr_type.size(tab),
@@ -314,7 +314,7 @@ impl Array {
     fn array_count_extractor(
         &self,
         mut varname: Option<&str>,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         advance_input_off: bool,
         emit_lencheck: bool,
     ) -> String {
@@ -360,7 +360,7 @@ impl Array {
 }
 
 impl NamedDeclaration {
-    fn as_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    fn as_type_name(&self, tab: &SymbolTable) -> String {
         match &self.kind {
             DeclarationKind::Scalar(s) => s.as_type_name(tab),
             DeclarationKind::Array(arr) => arr.as_type_name(tab),
@@ -368,7 +368,7 @@ impl NamedDeclaration {
         }
     }
 
-    fn default_value(&self, tab: &ValidatedSymbolTable) -> String {
+    fn default_value(&self, tab: &SymbolTable) -> String {
         match &self.kind {
             DeclarationKind::Scalar(s) => s.default_value(tab),
             DeclarationKind::Array(a) => a.default_value(tab),
@@ -394,7 +394,7 @@ impl NamedDeclaration {
         format!("field_{original_name}")
     }
 
-    fn is_varlen_reader(&self, tab: &ValidatedSymbolTable) -> bool {
+    fn is_varlen_reader(&self, tab: &SymbolTable) -> bool {
         match &self.kind {
             DeclarationKind::Scalar(ty) | DeclarationKind::Optional(ty) => {
                 ty.is_reader(tab) && ty.size(tab).is_none() && !ty.self_referential_optional(tab)
@@ -403,7 +403,7 @@ impl NamedDeclaration {
         }
     }
 
-    fn is_self_referential(&self, tab: &ValidatedSymbolTable) -> bool {
+    fn is_self_referential(&self, tab: &SymbolTable) -> bool {
         match &self.kind {
             DeclarationKind::Scalar(xdr_type) | DeclarationKind::Optional(xdr_type) => {
                 xdr_type.self_referential_optional(tab)
@@ -412,7 +412,7 @@ impl NamedDeclaration {
         }
     }
 
-    fn get_width(&self, buf: &mut CodeBuf, name: &str, tab: &ValidatedSymbolTable) {
+    fn get_width(&self, buf: &mut CodeBuf, name: &str, tab: &SymbolTable) {
         match &self.kind {
             DeclarationKind::Scalar(t) => t.get_width(buf, name, tab),
             DeclarationKind::Array(array) => match &array.kind {
@@ -475,7 +475,7 @@ impl NamedDeclaration {
 }
 
 impl ValidatedUnion {
-    fn codegen(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable, params: &Params) {
+    fn codegen(&self, buf: &mut CodeBuf, tab: &SymbolTable, params: &Params) {
         self.default(buf, tab);
         buf.code_block(&format!("impl {}", self.name), |buf| {
             if params.alloc {
@@ -500,7 +500,7 @@ impl ValidatedUnion {
     fn definition(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         debug: bool,
         derive_serialize: bool,
     ) {
@@ -512,7 +512,7 @@ impl ValidatedUnion {
         }
     }
 
-    fn default(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn default(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block(&format!("impl Default for {}", self.name), |buf| {
             buf.code_block("fn default() -> Self", |buf| {
                 if self.is_option() {
@@ -523,7 +523,7 @@ impl ValidatedUnion {
             });
         });
     }
-    fn width_getter(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn width_getter(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block("pub fn get_width(&self) -> usize", |buf| {
             if self.is_option() {
                 buf.code_block("4usize + match &self.inner", |buf| {
@@ -549,7 +549,7 @@ impl ValidatedUnion {
         });
     }
 
-    fn definition_bool(&self, name: &str, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn definition_bool(&self, name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         // XXX: A Bool union nearly always has Void for the false arm.
         // Until I see an example where this is not the case, express it as an Option.
         let inner_type = self.true_arm().as_type_name(tab);
@@ -563,7 +563,7 @@ impl ValidatedUnion {
             buf.add_line("inner: None,");
         });
     }
-    fn definition_enum(&self, name: &str, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn definition_enum(&self, name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block(&format!("pub enum {name}"), |buf| {
             for arm in self.arms() {
                 match &arm.decl {
@@ -577,7 +577,7 @@ impl ValidatedUnion {
         })
     }
 
-    pub(super) fn get_explicit_lifetime(&self, tab: &ValidatedSymbolTable) -> &str {
+    pub(super) fn get_explicit_lifetime(&self, tab: &SymbolTable) -> &str {
         let mut explicit_lifetime: &str = "";
         for arm in self.arms() {
             match &arm.decl {
@@ -597,7 +597,7 @@ impl ValidatedUnion {
 
     /// Serialize an Enum union, either using allocating or non-allocating code depending on the
     /// value of `alloc`.
-    fn serialize_enum(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable, alloc: bool) {
+    fn serialize_enum(&self, buf: &mut CodeBuf, tab: &SymbolTable, alloc: bool) {
         if alloc {
             buf.add_line("let mut buf = Vec::new();");
         }
@@ -642,7 +642,7 @@ impl ValidatedUnion {
         }
     }
 
-    fn default_enum(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn default_enum(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         let arm = &self.arms[0];
 
         match &arm.decl {
@@ -665,7 +665,7 @@ impl ValidatedStruct {
         deps
     }
 
-    fn get_variable_width_members(&self, tab: &ValidatedSymbolTable) -> HashSet<&String> {
+    fn get_variable_width_members(&self, tab: &SymbolTable) -> HashSet<&String> {
         let mut deps: HashSet<&String> = self.get_variable_width_last_deps();
         if let Some((last, _)) = self.members.last() {
             if last.size(tab).is_none() {
@@ -678,7 +678,7 @@ impl ValidatedStruct {
 
     fn get_variable_width_members_ordered(
         &self,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) -> Vec<(NamedDeclaration, DeclarationOfset)> {
         let deps = self.get_variable_width_members(tab);
 
@@ -697,7 +697,7 @@ impl ValidatedStruct {
         vals.drain(..).map(|v| v.1).collect()
     }
 
-    fn codegen(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable, params: &Params) {
+    fn codegen(&self, buf: &mut CodeBuf, tab: &SymbolTable, params: &Params) {
         self.default(buf, tab);
         buf.code_block(&format!("impl {}", self.name), |buf| {
             if params.alloc {
@@ -728,7 +728,7 @@ impl ValidatedStruct {
         buf.add_line("");
     }
 
-    fn width_getters(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn width_getters(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         let varlen_members = self.get_variable_width_members(tab);
 
         for name in varlen_members {
@@ -765,7 +765,7 @@ impl ValidatedStruct {
     fn definition(
         &self,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
         debug: bool,
         derive_serialize: bool,
     ) {
@@ -778,11 +778,7 @@ impl ValidatedStruct {
         buf.add_line("");
     }
 
-    fn member_is_self_referential(
-        &self,
-        decl: &NamedDeclaration,
-        tab: &ValidatedSymbolTable,
-    ) -> bool {
+    fn member_is_self_referential(&self, decl: &NamedDeclaration, tab: &SymbolTable) -> bool {
         match &decl.kind {
             DeclarationKind::Optional(xdr_type) => xdr_type.self_referential_optional(tab),
             DeclarationKind::Scalar(xdr_type) => xdr_type.self_referential_optional(tab),
@@ -790,17 +786,12 @@ impl ValidatedStruct {
         }
     }
 
-    fn member_declaration(
-        &self,
-        decl: &NamedDeclaration,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    fn member_declaration(&self, decl: &NamedDeclaration, buf: &mut CodeBuf, tab: &SymbolTable) {
         let type_name = decl.as_type_name(tab);
         buf.add_line(&format!("pub {}: {},", decl.name, type_name));
     }
 
-    fn default(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    fn default(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block(&format!("impl Default for {}", self.name), |buf| {
             buf.code_block("fn default() -> Self", |buf| {
                 buf.code_block(&self.name, |buf| {
@@ -854,7 +845,7 @@ impl ValidatedEnum {
 }
 
 impl XdrType {
-    fn as_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    fn as_type_name(&self, tab: &SymbolTable) -> String {
         match self {
             XdrType::Int => "i32".to_string(),
             XdrType::UInt => "u32".to_string(),
@@ -868,7 +859,7 @@ impl XdrType {
         }
     }
 
-    fn default_value(&self, tab: &ValidatedSymbolTable) -> String {
+    fn default_value(&self, tab: &SymbolTable) -> String {
         match self {
             XdrType::Int => "0".to_string(),
             XdrType::UInt => "0".to_string(),
@@ -899,7 +890,7 @@ impl XdrType {
     /// or given an XdrType::Name("bar"):
     ///
     ///     "bar.serialize_alloc()"
-    fn serialize_method_string(&self, var_name: &str, tab: &ValidatedSymbolTable) -> String {
+    fn serialize_method_string(&self, var_name: &str, tab: &SymbolTable) -> String {
         let (func_name, func_kind) = self.serialize_method(tab);
         match func_kind {
             FunctionKind::Function => {
@@ -919,7 +910,7 @@ impl XdrType {
     ///                      ^^^^^^
     ///    `v.extend_from_slice(&bytes);`
     ///
-    fn serialize_method(&self, tab: &ValidatedSymbolTable) -> (String, FunctionKind) {
+    fn serialize_method(&self, tab: &SymbolTable) -> (String, FunctionKind) {
         let method = match self {
             XdrType::Int => "to_be_bytes()",
             XdrType::UInt => "to_be_bytes()",
@@ -954,7 +945,7 @@ impl XdrType {
     ///
     /// Such types are represented in Rust as Vectors, rather than linked lists.
     /// Non-self-referential optional types are represented as Rust Options.
-    pub(crate) fn self_referential_optional(&self, tab: &ValidatedSymbolTable) -> bool {
+    pub(crate) fn self_referential_optional(&self, tab: &SymbolTable) -> bool {
         let XdrType::Name(n) = self else {
             return false;
         };
@@ -970,7 +961,7 @@ impl XdrType {
             _ => false,
         }
     }
-    fn optional_type_name(&self, tab: &ValidatedSymbolTable) -> String {
+    fn optional_type_name(&self, tab: &SymbolTable) -> String {
         let inner_type = self.as_type_name(tab);
 
         if self.self_referential_optional(tab) {
@@ -979,7 +970,7 @@ impl XdrType {
             format!("Option<{inner_type}>")
         }
     }
-    fn optional_default_value(&self, tab: &ValidatedSymbolTable) -> String {
+    fn optional_default_value(&self, tab: &SymbolTable) -> String {
         if self.self_referential_optional(tab) {
             "Vec::new()"
         } else {
@@ -988,14 +979,14 @@ impl XdrType {
         .to_string()
     }
 
-    fn is_reader(&self, tab: &ValidatedSymbolTable) -> bool {
+    fn is_reader(&self, tab: &SymbolTable) -> bool {
         match self {
             XdrType::Name(n) => tab.lookup_definition(n).is_reader(tab),
             _ => false,
         }
     }
 
-    fn get_width(&self, buf: &mut CodeBuf, name: &str, tab: &ValidatedSymbolTable) {
+    fn get_width(&self, buf: &mut CodeBuf, name: &str, tab: &SymbolTable) {
         match self {
             XdrType::Name(n) => {
                 let found = tab.lookup_definition(n);

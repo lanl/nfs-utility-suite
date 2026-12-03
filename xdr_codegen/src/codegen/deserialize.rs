@@ -4,18 +4,13 @@
 // Deserialization routines for XDR data types.
 
 use super::*;
-use crate::symbol_table::ValidatedSymbolTable;
+use crate::symbol_table::SymbolTable;
 
 const DESERIALIZE_SIGNATURE: &str =
     "pub fn deserialize(input: &[u8]) -> xdr_lib::Result<(Self, &[u8])>";
 
 impl Array {
-    pub(super) fn deserialize_inline(
-        &self,
-        name: &str,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    pub(super) fn deserialize_inline(&self, name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         match &self.size {
             ArraySize::Fixed(len) => {
                 let len = len.as_const(tab);
@@ -95,7 +90,7 @@ impl NamedDeclaration {
         &self,
         override_name: Option<&str>,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         let var_name = override_name.unwrap_or_else(|| &self.name);
         match &self.kind {
@@ -113,7 +108,7 @@ impl NamedDeclaration {
 }
 
 impl ValidatedUnion {
-    pub(super) fn deserialize_definition(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn deserialize_definition(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block(DESERIALIZE_SIGNATURE, |buf| {
             if self.is_option() {
                 self.deserialize_bool(buf, tab);
@@ -123,7 +118,7 @@ impl ValidatedUnion {
         });
     }
 
-    pub(super) fn deserialize_bool(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn deserialize_bool(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.add_line("let (discriminant, input) = xdr_lib::get_bool(input)?;");
         buf.code_block("match discriminant", |buf| {
             buf.code_block("false => ", |buf| {
@@ -142,7 +137,7 @@ impl ValidatedUnion {
             });
         });
     }
-    pub(super) fn deserialize_enum(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn deserialize_enum(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         // While enums are represented as i32s, in practice this implementation requires them to be
         // negative. At the same time, integer-discriminated unions may have an "unsigned int"
         // discriminant which can in theory hold values > i32::MAX. Using get_u32() supports both
@@ -223,7 +218,7 @@ impl ValidatedStruct {
         }
     }
 
-    pub(super) fn deserialize_definition(&self, buf: &mut CodeBuf, tab: &ValidatedSymbolTable) {
+    pub(super) fn deserialize_definition(&self, buf: &mut CodeBuf, tab: &SymbolTable) {
         buf.code_block(DESERIALIZE_SIGNATURE, |buf| {
             for (decl, _) in self.members.iter() {
                 buf.add_line(&format!("// {}:", decl.name));
@@ -258,12 +253,7 @@ impl ValidatedEnum {
 }
 
 impl XdrType {
-    pub(super) fn deserialize_inline(
-        &self,
-        var_name: &str,
-        buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
-    ) {
+    pub(super) fn deserialize_inline(&self, var_name: &str, buf: &mut CodeBuf, tab: &SymbolTable) {
         // Handle typedefs specially by finding their underlying type:
         if let XdrType::Name(name) = self {
             let definition = tab.lookup_definition(name);
@@ -296,7 +286,7 @@ impl XdrType {
         &self,
         name: &str,
         buf: &mut CodeBuf,
-        tab: &ValidatedSymbolTable,
+        tab: &SymbolTable,
     ) {
         if self.self_referential_optional(tab) {
             buf.add_line(&format!("let mut {name} = Vec::new();"));
