@@ -72,6 +72,25 @@ pub fn serialize_bool(src: &bool) -> [u8; 4] {
     }
 }
 
+pub fn deserialize_array<'input, T, F>(
+    mut input: &'input [u8],
+    len: usize,
+    mut decode_one: F,
+) -> Result<(Vec<T>, &'input [u8])>
+where
+    F: FnMut(&'input [u8]) -> Result<(T, &'input [u8])>,
+{
+    let mut values = Vec::new();
+
+    for _ in 0..len {
+        let (val, rest) = decode_one(input)?;
+        values.push(val);
+        input = rest;
+    }
+
+    Ok((values, input))
+}
+
 /// Pad a value to the least multiple of 4 greater than or equal to the value.
 ///
 /// Returns an error if overflow would occur.
